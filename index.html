@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combien de temps ?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+/* VOICE: maison, pratique, chaleureux — on cherche vite, mains sales, devant l'appareil
+   IDEA: l'écran d'un four/air fryer : gros chiffres de température et de minutes
+   PICTURE: la liste des fiches elle-même, chaque fiche porte son "afficheur" °C / min
+   COLOUR and TYPE: blanc carrelage, encre chaude, tomate en dominante, beurre en soutien — Rubik
+   LAYOUT: barre de recherche en haut, filtres, fiches en grille, minuteur à étapes en bas */
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfaf8,#17130f);--card:light-dark(#fff,#221c17);--ink:light-dark(#1d1814,#f4eee8);
+--mute:light-dark(#6d635a,#b3a89d);--line:light-dark(#e8e2db,#3a3029);
+--tom:light-dark(#d9412a,#f0644b);--butter:light-dark(#ffe08a,#5a4614);--butterInk:light-dark(#4a3500,#ffe7a6);
+--ok:light-dark(#2f7a3e,#7fd18e);--ko:light-dark(#b23a1f,#ff9a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip;padding-bottom:130px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--tom);outline-offset:2px}
+header{background:var(--tom);color:#fff;padding:18px max(4vw,14px) 16px;position:sticky;top:0;z-index:5}
+.top{display:flex;align-items:center;gap:12px;max-width:1100px;margin:0 auto 12px}
+h1{font-size:clamp(24px,5vw,34px);line-height:1.05;margin:0;font-weight:800;flex:1}
+.add{background:#fff;color:#a22a16;border:0;border-radius:999px;padding:10px 16px;font-weight:700;min-height:44px;white-space:nowrap}
+.search{max-width:1100px;margin:0 auto;position:relative}
+.search input{-webkit-appearance:none;appearance:none;width:100%;font-size:18px;padding:14px 16px 14px 48px!important;border-radius:14px;border:0;background:#fff;color:#1d1814;min-height:52px}
+.search svg{position:absolute;z-index:1;pointer-events:none;left:15px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:#8a7f75}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px max(4vw,14px) 4px;max-width:1100px;margin:0 auto;scrollbar-width:none}
+.chip{flex:none;border:1.5px solid var(--line);background:var(--card);border-radius:999px;padding:8px 14px;min-height:40px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{max-width:1100px;margin:0 auto;padding:12px max(4vw,14px)}
+.status{color:var(--mute);font-size:14px;margin:4px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+.f{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;text-align:left;display:grid;gap:10px;width:100%}
+.f:hover{border-color:var(--tom)}
+.fh{display:flex;justify-content:space-between;gap:10px;align-items:start}
+.fn{font-weight:700;font-size:18px;line-height:1.2}
+.star{color:#e0a100;margin-right:4px}
+.app{flex:none;font-size:13px;font-weight:500;background:var(--butter);color:var(--butterInk);border-radius:999px;padding:3px 10px}
+.disp{display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+.big{font-weight:800;font-size:38px;line-height:1;letter-spacing:-.02em;white-space:nowrap}
+.big small{font-size:16px;font-weight:500;color:var(--mute);margin-left:3px;letter-spacing:0}
+.big.t{color:var(--tom)}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:13px;border:1px solid var(--line);border-radius:8px;padding:2px 8px;color:var(--mute)}
+.tag.next{border-color:var(--tom);color:var(--tom);font-weight:500}
+.note{font-size:15px;color:var(--mute);margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.last{font-size:13px;color:var(--mute)}
+.ok{color:var(--ok);font-weight:700}.ko{color:var(--ko);font-weight:700}
+.empty{text-align:center;padding:40px 16px;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+.btn{border:0;border-radius:12px;padding:12px 18px;min-height:46px;font-weight:700;background:var(--tom);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.btn.danger{background:transparent;color:var(--tom);border:1.5px solid var(--tom)}
+.btn.sm{min-height:40px;padding:8px 12px;font-size:14px}
+.btn.okb{background:var(--ok)}
+dialog{border:0;border-radius:20px;padding:0;width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 24px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgb(20 12 6/.55)}
+.dlg{padding:20px;display:grid;gap:14px}
+.dlg h2{margin:0;font-size:26px;line-height:1.1}
+.dlg h3{margin:6px 0 0;font-size:18px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:grid;gap:4px;font-size:14px;font-weight:500;color:var(--mute)}
+input[type=text],input[type=number],input[type=search],select,textarea{font-size:16px;padding:11px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);min-height:46px;width:100%}
+textarea{min-height:80px;resize:vertical}
+::placeholder{color:var(--mute);opacity:.45;font-style:italic}
+.search input::placeholder{color:#8a7f75;opacity:.7}
+.check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;min-height:44px}
+.check input{width:22px;height:22px;accent-color:var(--tom)}
+.acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.acts .grow{flex:1}
+.dnote{white-space:pre-wrap;margin:0}
+.meta{font-size:13px;color:var(--mute);margin:0}
+.quick{background:var(--bg);border:1.5px dashed var(--line);border-radius:14px;padding:12px;display:grid;gap:8px}
+.quick p{margin:0;font-size:14px;color:var(--mute)}
+.qrow{display:flex;gap:8px}
+.qrow input{flex:1}
+.mic{flex:none;width:46px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);display:grid;place-items:center}
+.mic svg{width:22px;height:22px}
+.mic.on{background:var(--tom);color:#fff;border-color:var(--tom)}
+.step{display:grid;grid-template-columns:1fr 1fr 1.4fr 44px;gap:8px;align-items:end}
+.x{width:44px;height:46px;border-radius:10px;border:1.5px solid var(--line);background:transparent;font-size:20px;line-height:1}
+.ess{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ess li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:4px}
+.ess .l1{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.ess .l1 b{font-variant-numeric:tabular-nums}
+.ess .keep{justify-self:start;background:none;border:0;padding:4px 0;color:var(--tom);font-weight:500;font-size:14px;text-decoration:underline;min-height:32px}
+.essForm{border:1.5px solid var(--tom);border-radius:14px;padding:12px;display:grid;gap:10px}
+.favb{background:none;border:1.5px solid var(--line);border-radius:999px;min-height:40px;padding:6px 12px;font-weight:500}
+.favb[aria-pressed=true]{border-color:#e0a100;color:#a77700;background:light-dark(#fff6d6,#3a2f0c)}
+#timer{position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,calc(100vw - 20px));background:var(--ink);color:var(--bg);border-radius:18px;padding:12px 14px;display:none;align-items:center;gap:12px;z-index:9;box-shadow:0 10px 30px rgb(0 0 0/.25)}
+#timer.on{display:flex}
+#timer.alert{background:var(--tom);color:#fff;animation:pulse 1s infinite}
+#tLeft{font-weight:800;font-size:32px;font-variant-numeric:tabular-nums;line-height:1}
+#tTxt{flex:1;display:grid;line-height:1.25}
+#tName{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tSub{font-size:13px;opacity:.8}
+#timer button{background:transparent;border:1.5px solid currentColor;color:inherit;border-radius:10px;min-width:44px;min-height:44px;font-weight:700;padding:0 10px}
+#timer #tAct{background:#fff;color:#a22a16;border-color:#fff}
+.share{max-width:1100px;margin:24px auto 0;padding:0 max(4vw,14px);display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.share code{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;overflow-wrap:anywhere}
+@keyframes pulse{50%{opacity:.8}}
+@media(prefers-reduced-motion:reduce){#timer.alert{animation:none}}
+@media(max-width:600px){.row{grid-template-columns:1fr}.big{font-size:34px}.step{grid-template-columns:1fr 1fr 44px}.step .lbl{grid-column:1/-1;grid-row:2}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Combien de temps&nbsp;?</h1>
+    <button class="add" id="addBtn" type="button">+ Ajouter</button>
+  </div>
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.5-4.5"/></svg>
+    <input id="q" type="search" placeholder="Rechercher un plat…" autocomplete="off" aria-label="Rechercher un plat">
+  </div>
+</header>
+<nav class="chips" id="chips" aria-label="Filtrer"></nav>
+<main>
+  <p class="status" id="status">Chargement des fiches…</p>
+  <div class="grid" id="grid"></div>
+</main>
+
+<div class="share" id="share" hidden>Lien à envoyer : <code id="shareUrl"></code><button type="button" class="btn ghost sm" id="copyBtn">Copier</button></div>
+<dialog id="dView"><div class="dlg" id="viewBody"></div></dialog>
+
+<dialog id="dEdit"><form class="dlg" id="form">
+  <h2 id="eTitle">Nouvelle fiche</h2>
+  <div class="quick" id="quick">
+    <p>Dis-le ou tape-le en une phrase, puis « Remplir » : <i>pain de viande, air fryer, air fry, 170 degrés, 30 minutes</i></p>
+    <div class="qrow">
+      <input type="text" id="qText" aria-label="Phrase à analyser" placeholder="ex. frites, air fryer, max crisp, 20 min">
+      <button type="button" class="mic" id="micBtn" hidden aria-label="Dicter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    </div>
+    <div class="acts"><button type="button" class="btn sm" id="fillBtn">Remplir</button></div>
+  </div>
+  <label>Plat<input type="text" id="fNom" required placeholder="ex. Pain de viande"></label>
+  <div class="row">
+    <label>Appareil<select id="fApp"></select></label>
+    <label>Mode / réglage<input type="text" id="fMode" placeholder="ex. Air fry, Max crisp…"></label>
+  </div>
+  <div class="row">
+    <label>Température (°C)<input type="number" id="fTemp" inputmode="numeric" min="0" max="300" placeholder="ex. 180"></label>
+    <label>Temps (minutes)<input type="text" id="fMin" inputmode="numeric" placeholder="ex. 12 ou 8-10"></label>
+  </div>
+  <h3>Étapes suivantes</h3>
+  <p class="meta">Pour une cuisson en plusieurs temps (ex. finir à 200 °C pour dorer). Le minuteur les enchaîne.</p>
+  <div id="steps" style="display:grid;gap:10px"></div>
+  <div><button type="button" class="btn ghost sm" id="addStep">+ Ajouter une étape</button></div>
+  <label>Catégorie<select id="fCat"><option value="">Aucune</option><option>Viande</option><option>Poisson</option><option>Féculents</option><option>Pâtisserie</option></select></label>
+  <label>Quantité<input type="text" id="fQte" placeholder="ex. 2 personnes, 1 sac entier"></label>
+  <label class="check"><input type="checkbox" id="fPre"> Préchauffer</label>
+  <label class="check"><input type="checkbox" id="fFlip"> Retourner / secouer à mi-cuisson</label>
+  <label>Notes<textarea id="fNotes" placeholder="ex. surgelé, astuce…"></textarea></label>
+  <label>Mots-clés<input type="text" id="fTags" placeholder="ex. viande, restes"></label>
+  <div class="acts">
+    <button type="button" class="btn danger grow" id="delBtn" hidden>Supprimer</button>
+    <button type="button" class="btn ghost" id="cancelBtn">Annuler</button>
+    <button type="submit" class="btn" id="saveBtn">Enregistrer</button>
+  </div>
+</form></dialog>
+
+<div id="timer" role="timer" aria-live="polite">
+  <span id="tLeft">00:00</span>
+  <span id="tTxt"><span id="tName"></span><span id="tSub"></span></span>
+  <button type="button" id="tAct" hidden></button>
+  <button type="button" id="tPlus" aria-label="Ajouter une minute">+1</button>
+  <button type="button" id="tStop" aria-label="Arrêter">✕</button>
+</div>
+
+<script>
+{
+const APPS=[["air","Air fryer"],["four","Four"],["micro","Micro-ondes"],["poele","Poêle"],["cass","Casserole"],["autre","Autre"]];
+const CATS=["Viande","Poisson","Féculents","Pâtisserie"];
+const catIdx=c=>{const i=CATS.indexOf(c);return i<0?99:i;};
+const appL=k=>(APPS.find(a=>a[0]===k)||["","Autre"])[1];
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm=s=>String(s??"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+const firstMin=s=>{const n=parseFloat(String(s??"").replace(",","."));return n>0?n:0;};
+const fmtMin=s=>String(s??"").trim().replace(/\s*(?:-|–|à)\s*/,"–");
+const dateFr=ts=>new Date(ts).toLocaleDateString("fr-BE",{day:"numeric",month:"short"});
+let fiches=[],filter="tous",q="",col=null,canWrite=true,mode="db",editId=null,openId=null;
+const LS="cuisson-fiches";
+const get=id=>fiches.find(x=>x.id===id);
+
+$("fApp").innerHTML=APPS.map(a=>`<option value="${a[0]}">${a[1]}</option>`).join("");
+
+/* ---------- liste ---------- */
+function chips(){
+  const counts={};fiches.forEach(f=>counts[f.app]=(counts[f.app]||0)+1);
+  const cats=CATS;
+  const apps=APPS.filter(a=>counts[a[0]]);
+  const list=[["tous","Tout"],...(fiches.some(f=>f.fav)?[["fav","★ Favoris"]]:[]),...cats.map(c=>["c:"+c,c]),...(apps.length>1?apps.map(a=>["a:"+a[0],a[1]]):[])];
+  if(!list.some(a=>a[0]===filter))filter="tous";
+  $("chips").innerHTML=list.map(a=>`<button type="button" class="chip" data-k="${esc(a[0])}" aria-pressed="${filter===a[0]}">${esc(a[1])}</button>`).join("");
+}
+function stepTags(f){return (f.etapes||[]).map(s=>`<span class="tag next">puis ${s.temp?esc(s.temp)+" °C · ":""}${esc(s.min)} min${s.label?" · "+esc(s.label):""}</span>`).join("");}
+function lastEssai(f){const e=(f.essais||[])[0];if(!e)return "";return `<span class="last">Dernier essai ${esc(dateFr(e.d))} : <span class="${e.ok?"ok":"ko"}">${e.ok?"réussi":"à revoir"}</span></span>`;}
+function card(f){
+  const t=f.temp?`<span class="big t">${esc(f.temp)}<small>°C</small></span>`:"";
+  const m=f.min?`<span class="big">${esc(f.min)}<small>min</small></span>`:"";
+  const tg=[f.mode,f.qte?"Pour "+f.qte:"",f.pre?"Préchauffer":"",f.flip?"Retourner à mi-cuisson":""].filter(Boolean).map(x=>`<span class="tag">${esc(x)}</span>`).join("")+stepTags(f);
+  return `<button type="button" class="f" data-id="${esc(f.id)}"><div class="fh"><span class="fn">${f.fav?'<span class="star" aria-label="Favori">★</span>':""}${esc(f.nom)}</span><span class="app">${esc(appL(f.app))}</span></div>
+  <div class="disp">${t}${m}</div>${tg?`<div class="tags">${tg}</div>`:""}${f.notes?`<p class="note">${esc(f.notes)}</p>`:""}${lastEssai(f)}</button>`;
+}
+function render(){
+  chips();
+  const words=norm(q).split(/\s+/).filter(Boolean);
+  const list=fiches.filter(f=>(filter==="tous"||(filter==="fav"?f.fav:filter.startsWith("c:")?f.cat===filter.slice(2):f.app===filter.slice(2)))&&words.every(w=>norm([f.nom,f.notes,f.tags,f.mode,f.qte,f.cat,appL(f.app)].join(" ")).includes(w)))
+    .sort((a,b)=>(!!b.fav-!!a.fav)||((b.used||0)-(a.used||0))||String(a.nom).localeCompare(String(b.nom),"fr"));
+  if(!fiches.length)$("grid").innerHTML=`<div class="empty"><b>Aucune fiche pour l'instant</b>Ajoutez votre premier plat avec « + Ajouter ».</div>`;
+  else if(!list.length)$("grid").innerHTML=`<div class="empty"><b>Rien trouvé${q?` pour « ${esc(q)} »`:""}</b>${canWrite&&q?`<button type="button" class="btn" id="addFromQ" style="margin-top:12px">Créer la fiche « ${esc(q)} »</button>`:""}</div>`;
+  else $("grid").innerHTML=list.map(card).join("");
+  if(openId&&$("dView").open&&!$("essForm"))renderView();
+}
+const setStatus=s=>$("status").textContent=s;
+function countLine(){setStatus(`${fiches.length} fiche${fiches.length>1?"s":""}`+(mode==="local"?" · enregistrées sur cet appareil seulement":""));}
+
+/* ---------- vue détail ---------- */
+function renderView(showEss){
+  const f=get(openId);if(!f){$("dView").close();return;}
+  const total=firstMin(f.min);
+  const es=(f.essais||[]);
+  $("viewBody").innerHTML=`<div class="fh"><h2>${esc(f.nom)}</h2><span class="app">${esc(appL(f.app))}</span></div>
+  <div class="disp">${f.temp?`<span class="big t">${esc(f.temp)}<small>°C</small></span>`:""}${f.min?`<span class="big">${esc(f.min)}<small>min</small></span>`:""}</div>
+  <div class="tags">${[f.cat,f.mode,f.qte?"Pour "+f.qte:"",f.pre?"Préchauffer":"",f.flip?"Retourner / secouer à mi-cuisson":""].filter(Boolean).map(x=>`<span class="tag">${esc(x)}</span>`).join("")}${stepTags(f)}</div>
+  ${f.notes?`<p class="dnote">${esc(f.notes)}</p>`:""}
+  ${f.tags?`<p class="meta">Mots-clés : ${esc(f.tags)}</p>`:""}
+  <div class="acts">${canWrite?`<button type="button" class="btn danger" id="vDel">Supprimer</button>`:""}${canWrite?`<button type="button" class="favb" id="vFav" aria-pressed="${!!f.fav}">${f.fav?"★ Favori":"☆ Favori"}</button><button type="button" class="btn ghost grow" id="vEdit">Modifier</button>`:""}<button type="button" class="btn ghost" id="vClose">Fermer</button>
+  ${total>0?`<button type="button" class="btn" id="vTimer">Lancer le minuteur</button>`:""}</div>
+  <h3>Essais</h3>
+  ${canWrite?(showEss?essForm(f):`<div><button type="button" class="btn ghost sm" id="vEss">+ Noter un essai</button></div>`):""}
+  ${es.length?`<ul class="ess">${es.map((e,i)=>`<li><div class="l1"><b>${esc(dateFr(e.d))}</b><span>${e.temp?esc(e.temp)+" °C · ":""}${esc(e.min||"?")} min</span><span class="${e.ok?"ok":"ko"}">${e.ok?"Réussi":"À revoir"}</span></div>${e.note?`<span class="meta">${esc(e.note)}</span>`:""}${canWrite&&(String(e.temp??"")!==String(f.temp??"")||String(e.min??"")!==String(f.min??""))?`<button type="button" class="keep" data-i="${i}">Garder ce réglage sur la fiche</button>`:""}</li>`).join("")}</ul>`:`<p class="meta">Aucun essai noté. Notez comment ça s'est passé pour retrouver le meilleur réglage.</p>`}`;
+}
+function essForm(f){return `<div class="essForm" id="essForm"><div class="row"><label>Température (°C)<input type="number" id="eTemp" inputmode="numeric" value="${esc(f.temp??"")}"></label><label>Temps (minutes)<input type="text" id="eMin" inputmode="numeric" value="${esc(f.min??"")}"></label></div>
+  <label>Comment c'était ?<input type="text" id="eNote" placeholder="ex. un peu sec, mettre 5 min de moins"></label>
+  <div class="acts"><button type="button" class="btn ghost sm" id="eCancel">Annuler</button><button type="button" class="btn sm" data-ok="0">À revoir</button><button type="button" class="btn sm okb" data-ok="1">Réussi</button></div></div>`;}
+function openView(id,showEss){openId=id;renderView(showEss);if(!$("dView").open)$("dView").showModal();}
+$("viewBody").addEventListener("click",async e=>{
+  const b=e.target.closest("button");if(!b)return;const f=get(openId);if(!f)return;
+  if(b.id==="vClose")$("dView").close();
+  else if(b.id==="vEdit"){$("dView").close();openEdit(f.id);}
+  else if(b.id==="vTimer"){$("dView").close();startSeq(f);}
+  else if(b.id==="vDel"){
+    if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Oui, supprimer « "+f.nom+" »";return;}
+    try{await remove(f.id);openId=null;$("dView").close();}catch{setStatus("Suppression impossible pour l'instant.");}
+  }
+  else if(b.id==="vFav"){await patch(f.id,{fav:!f.fav});renderView();}
+  else if(b.id==="vEss"){renderView(true);$("eNote").focus();}
+  else if(b.id==="eCancel")renderView();
+  else if(b.dataset.ok){
+    const t=parseInt($("eTemp").value,10);
+    const essai={d:Date.now(),temp:Number.isFinite(t)?t:null,min:fmtMin($("eMin").value),ok:b.dataset.ok==="1",note:$("eNote").value.trim()};
+    b.disabled=true;await patch(f.id,{essais:[essai,...(f.essais||[])].slice(0,30)});renderView();
+  }
+  else if(b.classList.contains("keep")){const es=f.essais[+b.dataset.i];await patch(f.id,{temp:es.temp,min:es.min});renderView();}
+});
+
+/* ---------- édition ---------- */
+function stepRow(s={}){
+  const d=document.createElement("div");d.className="step";
+  d.innerHTML=`<label>°C<input type="number" class="sT" inputmode="numeric" placeholder="ex. 200" value="${esc(s.temp??"")}"></label><label>Minutes<input type="text" class="sM" inputmode="numeric" placeholder="ex. 5" value="${esc(s.min??"")}"></label><label class="lbl">Pour quoi<input type="text" class="sL" placeholder="ex. dorer" value="${esc(s.label??"")}"></label><button type="button" class="x" aria-label="Retirer l'étape">×</button>`;
+  $("steps").appendChild(d);
+}
+$("addStep").onclick=()=>{stepRow();$("steps").lastElementChild.querySelector("input").focus();};
+$("steps").addEventListener("click",e=>{if(e.target.classList.contains("x"))e.target.closest(".step").remove();});
+function fillForm(f){
+  $("fNom").value=f.nom||"";$("fApp").value=f.app||"air";$("fMode").value=f.mode||"";
+  $("fTemp").value=f.temp??"";$("fMin").value=f.min||"";$("fQte").value=f.qte||"";$("fCat").value=CATS.includes(f.cat)?f.cat:"";$("fPre").checked=!!f.pre;$("fFlip").checked=!!f.flip;
+  $("fNotes").value=f.notes||"";$("fTags").value=f.tags||"";
+  $("steps").innerHTML="";(f.etapes||[]).forEach(stepRow);
+}
+function openEdit(id,preName){
+  editId=id||null;const f=get(id)||{app:filter.startsWith("a:")?filter.slice(2):"air",cat:filter.startsWith("c:")?filter.slice(2):"",nom:preName||""};
+  $("eTitle").textContent=id?"Modifier la fiche":"Nouvelle fiche";$("quick").hidden=!!id;$("qText").value="";
+  fillForm(f);$("delBtn").hidden=!id;$("delBtn").textContent="Supprimer";$("delBtn").dataset.sure="";
+  $("dEdit").showModal();
+}
+$("form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const t=parseInt($("fTemp").value,10);
+  const etapes=[...$("steps").children].map(r=>{const st=parseInt(r.querySelector(".sT").value,10);return {temp:Number.isFinite(st)?st:null,min:fmtMin(r.querySelector(".sM").value),label:r.querySelector(".sL").value.trim()};}).filter(s=>s.min||s.temp);
+  const obj={nom:$("fNom").value.trim(),app:$("fApp").value,mode:$("fMode").value.trim(),temp:Number.isFinite(t)?t:null,
+    min:fmtMin($("fMin").value),etapes,qte:$("fQte").value.trim(),cat:$("fCat").value,pre:$("fPre").checked,flip:$("fFlip").checked,
+    notes:$("fNotes").value.trim(),tags:$("fTags").value.trim(),maj:Date.now()};
+  if(!obj.nom)return;
+  if(dict&&dict.active())dict.stop().catch(()=>{});
+  $("saveBtn").disabled=true;
+  try{if(editId)await patch(editId,obj);else await create(obj);$("dEdit").close();}
+  catch(err){setStatus(err&&err.code==="quota_exceeded"?"Plus de place pour de nouvelles fiches.":"Impossible d'enregistrer pour l'instant, réessayez.");if(err&&err.code==="invalid_argument"){canWrite=false;$("addBtn").hidden=true;}}
+  $("saveBtn").disabled=false;
+});
+$("delBtn").onclick=async()=>{
+  if($("delBtn").dataset.sure!=="1"){$("delBtn").dataset.sure="1";$("delBtn").textContent="Confirmer la suppression";return;}
+  try{await remove(editId);$("dEdit").close();}catch{setStatus("Suppression impossible pour l'instant.");}
+};
+$("cancelBtn").onclick=()=>{if(dict&&dict.active())dict.stop().catch(()=>{});$("dEdit").close();};
+$("addBtn").onclick=()=>openEdit(null);
+for(const d of [$("dView"),$("dEdit")])d.addEventListener("click",e=>{if(e.target===d)d.close();});
+
+/* ---------- ajout en une phrase ---------- */
+const MODES=["max crisp","air fry","air roast","roast","bake","reheat","dehydrate","broil","grill","chaleur tournante","sole","rôtir","réchauffer","cuire","décongeler","chaleur voûte"];
+function parse(txt){
+  const raw=txt.trim(),n=norm(raw),o={};
+  if(/air ?fr/.test(n))o.app="air";else if(/\bfour\b/.test(n))o.app="four";else if(/micro/.test(n))o.app="micro";else if(/poele/.test(n))o.app="poele";else if(/casserole/.test(n))o.app="cass";
+  const mm=raw.match(/mode\s+([^,.;]+)/i);
+  if(mm)o.mode=mm[1].trim().replace(/^./,c=>c.toUpperCase());else{const k=MODES.find(m=>n.includes(norm(m))&&!(norm(m)==="air fry"&&/air ?fryer/.test(n)&&!/air fry\b(?!er)/.test(n)));if(k)o.mode=k.replace(/\b\w/g,c=>c.toUpperCase());}
+  const re=/(\d{2,3})\s*(?:°|degres?|degrés?)|(\d+(?:[.,]\d+)?(?:\s*(?:-|–|à)\s*\d+)?)\s*(?:min|minutes?)\b/gi;
+  const temps=[],mins=[];let m;while(m=re.exec(raw)){if(m[1])temps.push(+m[1]);else mins.push(fmtMin(m[2]));}
+  if(!temps.length){const b=raw.match(/\b(1\d\d|2\d\d)\b/);if(b)temps.push(+b[1]);}
+  o.temp=temps[0]??null;o.min=mins[0]||"";
+  o.etapes=mins.slice(1).map((mn,i)=>({temp:temps[i+1]??null,min:mn,label:""}));
+  if(/retourn|secou/.test(n))o.flip=true;if(/prechauf/.test(n))o.pre=true;
+  const qm=n.match(/pour (\d+)\s*(pers\w*)?/);if(qm)o.qte=qm[1]+(qm[2]?" pers.":"");
+  let nom=raw.split(/[,;]/)[0];
+  const cut=nom.search(/\b(air ?fr\w*|au four|four|micro|po[eê]le|casserole|mode|\d)/i);if(cut>0)nom=nom.slice(0,cut);
+  o.nom=nom.trim().replace(/\s+(à|a|au|en|dans)$/i,"").replace(/^./,c=>c.toUpperCase());
+  return o;
+}
+$("fillBtn").onclick=()=>{
+  const t=$("qText").value;if(!t.trim())return $("qText").focus();
+  if(dict&&dict.active())dict.stop().catch(()=>{});
+  const p=parse(t);const cur={app:$("fApp").value,cat:$("fCat").value};
+  fillForm({...cur,...Object.fromEntries(Object.entries(p).filter(([,v])=>v!==""&&v!=null&&!(Array.isArray(v)&&!v.length))),etapes:p.etapes});
+};
+let dict=null;
+{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(SR){let rec=null,on=false;
+  dict={active:()=>on,stop:()=>{try{rec&&rec.stop();}catch{}return Promise.resolve();}};
+  $("micBtn").hidden=false;
+  $("micBtn").onclick=()=>{
+    if(on){dict.stop();return;}
+    rec=new SR();rec.lang="fr-FR";rec.interimResults=false;rec.continuous=false;
+    rec.onresult=e=>{const t=[...e.results].map(r=>r[0].transcript).join(" ");const i=$("qText");i.value=(i.value?i.value+" ":"")+t;};
+    rec.onend=()=>{on=false;$("micBtn").classList.remove("on");};
+    rec.onerror=e=>{if(e.error==="not-allowed")$("micBtn").hidden=true;};
+    try{rec.start();on=true;$("micBtn").classList.add("on");}catch{}
+  };
+ }}
+
+/* ---------- minuteur à étapes ---------- */
+let T=null,tInt=null,actx=null,beepN=0;
+function beep(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();[0,.35,.7].forEach(o=>{const g=actx.createGain(),s=actx.createOscillator();s.frequency.value=880;s.connect(g);g.connect(actx.destination);g.gain.setValueAtTime(.25,actx.currentTime+o);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+o+.3);s.start(actx.currentTime+o);s.stop(actx.currentTime+o+.3);});}catch{}}
+const phaseTxt=p=>`${p.temp?p.temp+" °C · ":""}${p.min} min${p.label?" · "+p.label:""}`;
+function startSeq(f){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();}catch{}
+  const phases=[{temp:f.temp,min:f.min,label:""},...(f.etapes||[])].filter(p=>firstMin(p.min)>0);
+  if(!phases.length)return;
+  T={id:f.id,nom:f.nom,phases,i:0,flip:!!f.flip};startPhase();
+  if(canWrite)patch(f.id,{used:Date.now()}).catch(()=>{});
+}
+function startPhase(){
+  const p=T.phases[T.i],s=firstMin(p.min)*60;
+  T.end=Date.now()+s*1000;T.wait=null;T.flipAt=T.flip&&T.i===0?Date.now()+s*500:0;T.flipShown=0;
+  $("timer").className="on";$("tAct").hidden=true;clearInterval(tInt);tInt=setInterval(tick,500);tick();
+}
+function setWait(kind){
+  T.wait=kind;beepN=0;beep();$("timer").className="on alert";$("tAct").hidden=false;
+  if(kind==="next"){$("tAct").textContent="Étape suivante";}
+  else{$("tAct").textContent="Noter l'essai";}
+}
+function tick(){
+  if(!T)return;
+  const now=Date.now(),left=Math.max(0,Math.round((T.end-now)/1000)),p=T.phases[T.i],nx=T.phases[T.i+1];
+  $("tLeft").textContent=`${String(Math.floor(left/60)).padStart(2,"0")}:${String(left%60).padStart(2,"0")}`;
+  $("tName").textContent=T.nom+(T.phases.length>1?` — étape ${T.i+1}/${T.phases.length}`:"");
+  if(T.flipAt&&now>=T.flipAt&&!T.flipShown){T.flipShown=now;beep();$("timer").className="on alert";}
+  const flipping=T.flipShown&&now-T.flipShown<20000&&!T.wait;
+  if(T.flipShown&&!flipping&&!T.wait)$("timer").className="on";
+  if(left===0&&!T.wait)setWait(nx?"next":"done");
+  if(T.wait){beepN++;if(beepN%40===0&&beepN<=120)beep();}
+  $("tSub").textContent=T.wait==="next"?`Passe à ${phaseTxt(nx)}`:T.wait==="done"?"C'est prêt !":flipping?"Retourne / secoue maintenant !":phaseTxt(p)+(nx?` · ensuite ${nx.temp?nx.temp+" °C":nx.min+" min"}`:"");
+}
+$("tAct").onclick=()=>{
+  if(!T)return;
+  if(T.wait==="next"){T.i++;startPhase();}
+  else{const id=T.id;stopTimer();if(get(id))openView(id,canWrite);}
+};
+$("tPlus").onclick=()=>{if(!T)return;if(T.wait){T.end=Date.now();T.wait=null;$("tAct").hidden=true;$("timer").className="on";}T.end+=60000;tick();};
+function stopTimer(){clearInterval(tInt);T=null;$("timer").className="";}
+$("tStop").onclick=stopTimer;
+
+/* ---------- recherche & filtres ---------- */
+$("q").addEventListener("input",e=>{q=e.target.value;render();});
+$("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;filter=b.dataset.k;render();});
+$("grid").addEventListener("click",e=>{
+  if(e.target.id==="addFromQ")return openEdit(null,q.trim().replace(/^./,c=>c.toUpperCase()));
+  const c=e.target.closest(".f");if(c)openView(c.dataset.id);
+});
+
+/* ---------- stockage ---------- */
+const persist=()=>{try{localStorage.setItem(LS,JSON.stringify(fiches));}catch{}render();countLine();};
+async function create(obj){if(mode==="db"){await col.add(obj);return;}fiches.push({...obj,id:"l"+Date.now()});persist();}
+async function patch(id,obj){if(mode==="db"){await col.doc(id).update(obj);return;}fiches=fiches.map(f=>f.id===id?{...f,...obj}:f);persist();}
+async function remove(id){if(mode==="db"){await col.doc(id).delete();return;}fiches=fiches.filter(f=>f.id!==id);persist();}
+function useLocal(){mode="local";try{fiches=JSON.parse(localStorage.getItem(LS)||"[]");}catch{fiches=[];}render();countLine();}
+const SEED=[{"nom": "Aiguillettes de poulet panko", "app": "air", "mode": "Air fry", "temp": 200, "min": "15", "cat": "Viande", "notes": "", "etapes": [], "tags": "poulet", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Bagels", "app": "air", "mode": "Air fry", "temp": 180, "min": "4", "cat": "Féculents", "notes": "Noté juste après les donuts de poulet (« 10 min - bagels 4 min ») : même réglage supposé, à vérifier.", "etapes": [], "tags": "", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Braisasse de poulet", "app": "air", "mode": "Roast", "temp": 180, "min": "10", "cat": "Viande", "notes": "", "etapes": [], "tags": "poulet", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Calamars", "app": "air", "mode": "Max crisp", "temp": 210, "min": "8", "cat": "Poisson", "notes": "", "etapes": [], "tags": "", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Croquettes", "app": "air", "mode": "Max crisp", "temp": 210, "min": "10", "cat": "Féculents", "notes": "", "etapes": [], "tags": "", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Cupcakes", "app": "air", "mode": "Bake", "temp": 160, "min": "18", "cat": "Pâtisserie", "notes": "", "etapes": [], "tags": "", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Donuts de poulet", "app": "air", "mode": "Air fry", "temp": 180, "min": "10", "cat": "Viande", "notes": "", "etapes": [], "tags": "poulet", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Petite pomme de terre surgelé", "app": "air", "mode": "Max crips", "temp": 240, "min": "20", "cat": "Féculents", "notes": "", "etapes": [], "tags": "", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Frites Lidl", "app": "air", "mode": "Max crisp", "temp": 240, "min": "15", "cat": "Féculents", "notes": "", "etapes": [], "tags": "", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Pommes de terre maison", "app": "air", "mode": "Air fry", "temp": 200, "min": "20", "cat": "Féculents", "notes": "", "etapes": [], "tags": "pdt", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Petits pains au four Lidl", "app": "air", "mode": "Air fry", "temp": 200, "min": "5", "cat": "Féculents", "notes": "", "etapes": [], "tags": "pain", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Potatoes maison", "app": "air", "mode": "Air fry", "temp": 200, "min": "20", "cat": "Féculents", "notes": "", "etapes": [{"temp": 210, "min": "5", "label": "Max crisp"}], "tags": "pdt", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Rôti de bœuf", "app": "air", "mode": "Roast", "temp": 180, "min": "25–30", "cat": "Viande", "notes": "", "etapes": [], "tags": "viande", "qte": "500 g", "pre": false, "flip": false, "maj": 0}, {"nom": "Saumon", "app": "air", "mode": "Air fry", "temp": 180, "min": "13", "cat": "Poisson", "notes": "Sauce : 1/2 pot de crème + 1 c. à café de moutarde, poivre et sel.", "etapes": [], "tags": "poisson", "qte": "", "pre": false, "flip": false, "maj": 0}, {"nom": "Pain de viande", "app": "air", "mode": "Air fry", "temp": 170, "min": "30", "cat": "Viande", "notes": "Bacin autour tjrs un peu cramé mais sinon pas cuit à l'intérieur", "etapes": [], "tags": "", "qte": "", "pre": false, "flip": false, "maj": 0, "essais": [{"d": 1796149151493, "min": "30", "note": "Un peu cramer extérieur mais pas cuit intérieur", "ok": true, "temp": 170}]}];
+render();
+// Si la page n'est pas servie par Firebase Hosting, coller ici la configuration web du projet.
+const FIREBASE_CONFIG={apiKey:"AIzaSyC3vS7LwZo83Cn-aKsFRxjKluU-ENyJVSU",authDomain:"nutrisuivi-633a3.firebaseapp.com",projectId:"nutrisuivi-633a3",storageBucket:"nutrisuivi-633a3.firebasestorage.app",messagingSenderId:"789378340793",appId:"1:789378340793:web:d3eebc5fda3370a7380868"};
+function shareLine(){$("share").hidden=false;$("shareUrl").textContent=location.origin+location.pathname;}
+$("copyBtn").onclick=()=>{navigator.clipboard.writeText($("shareUrl").textContent).then(()=>{$("copyBtn").textContent="Copié !";setTimeout(()=>$("copyBtn").textContent="Copier",2000);}).catch(()=>{});};
+let seeded=false;
+function offerSeed(){
+  if(seeded||fiches.length)return;
+  $("grid").innerHTML=`<div class="empty"><b>Aucune fiche pour l'instant</b>Ajoutez votre premier plat, ou reprenez vos ${SEED.length} fiches de départ.<br><button type="button" class="btn" id="seedBtn" style="margin-top:12px">Importer les ${SEED.length} fiches</button></div>`;
+  $("seedBtn").onclick=async()=>{seeded=true;$("seedBtn").disabled=true;const b=firebase.firestore().batch();const now=Date.now();SEED.forEach(f=>b.set(col.doc(),{...f,maj:now}));try{await b.commit();}catch{setStatus("Import impossible pour l'instant.");seeded=false;}};
+}
+function connect(){
+  let fs=null;
+  try{if(window.firebase&&!firebase.apps.length&&FIREBASE_CONFIG)firebase.initializeApp(FIREBASE_CONFIG);fs=window.firebase&&firebase.apps.length&&firebase.firestore();}catch{}
+  if(!fs){useLocal();setStatus("Base en ligne introuvable : les fiches restent sur cet appareil.");return;}
+  shareLine();
+  col=fs.collection("cuisson-fiches");
+  const to=setTimeout(()=>setStatus(fiches.length?"Connexion lente : la liste n'est peut-être pas à jour.":"Les fiches ne sont pas joignables pour l'instant."),10000);
+  col.onSnapshot({includeMetadataChanges:false},s=>{
+    if(!s.metadata.fromCache)clearTimeout(to);
+    fiches=s.docs.map(d=>({...d.data(),id:d.id}));render();countLine();
+    if(!s.metadata.fromCache&&!fiches.length)offerSeed();
+  },()=>{clearTimeout(to);setStatus("Les fiches ne sont pas joignables. Vérifiez la connexion, puis rechargez.");});
+}
+connect();
+}
+</script>
+</body>
+</html>
