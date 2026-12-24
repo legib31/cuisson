@@ -107,6 +107,10 @@ h3{margin:0;font-size:18px;font-weight:600}
  @starting-style{dialog[open]{translate:0 100%}}
 }
 
+/* mode de cuisson, au-dessus du cadran */
+.mode{justify-self:center;max-width:100%;margin:8px 0 -4px;padding:8px 24px 9px;border-radius:26px;background:var(--c);color:var(--navy);font-size:clamp(24px,7.2vw,30px);line-height:1.15;font-weight:700;letter-spacing:-.02em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
+.mode.run{background:var(--hot);color:var(--onHot)}
+
 /* cadran */
 .dial{position:relative;width:min(280px,76vw);aspect-ratio:1;margin:0 auto}
 .dial svg{width:100%;height:100%;display:block}
@@ -387,12 +391,19 @@ function dial(f){
   <div class="face"><span id="dTemp">${f.temp?`${esc(f.temp)} <small>°C</small>`:""}</span><span class="m" id="dMin">${f.min?`${esc(f.min)} <small>min</small>`:""}</span></div></div>`;
 }
 const isRun=f=>T&&T.id===f.id;
+const isMode=s=>/cri[sp]+/.test(norm(s))||MODES.some(m=>norm(s).includes(norm(m)));
+/* le mode à régler maintenant : celui de l'étape en cours si elle en donne un */
+function modeOf(f){
+  const s=isRun(f)&&T.i>0?T.phases[T.i].label:"";
+  return s&&isMode(s)?s:f.mode||(f.app==="air"?"":appL(f.app));
+}
 function renderView(showEss){
   const f=get(openId);if(!f){$("dView").close();return;}
   const es=f.essais||[];
-  const rows=[["Appareil",appL(f.app)],["Mode",f.mode],["Quantité",f.qte],...(f.etapes||[]).map((s,i)=>["Étape "+(i+2),stepTxt(s)]),["À faire",[f.pre?"Préchauffer":"",f.flip?"Retourner à mi-cuisson":""].filter(Boolean).join(", ")],["Catégorie",catOf(f)]].filter(r=>r[1]);
+  const rows=[["Appareil",appL(f.app)],["Quantité",f.qte],...(f.etapes||[]).map((s,i)=>["Étape "+(i+2),stepTxt(s)]),["À faire",[f.pre?"Préchauffer":"",f.flip?"Retourner à mi-cuisson":""].filter(Boolean).join(", ")],["Catégorie",catOf(f)]].filter(r=>r[1]);
   $("viewBody").innerHTML=`<div class="tools">${canWrite?`<button type="button" class="ic" id="vFav" aria-pressed="${!!f.fav}" aria-label="Favori">${icon("star")}</button>`:""}<button type="button" class="ic" id="vClose" aria-label="Fermer">${icon("x")}</button></div>
   <div class="hero" data-c="${ck(catOf(f))}">${plate(f)}<h2 id="vTitle">${esc(f.nom)}</h2></div>
+  ${modeOf(f)?`<p class="mode" id="vMode" data-c="${ck(catOf(f))}">${esc(modeOf(f))}</p>`:""}
   ${f.temp||f.min?dial(f):""}
   <p class="say" id="say" role="status" hidden></p>
   <div class="ctl" id="ctl"></div>
@@ -575,6 +586,7 @@ function paintRun(){
       :`<button type="button" class="btn soft" id="cPlus">+1 min</button><button type="button" class="btn soft" id="cStop">Arrêter</button>`;
     c.hidden=!c.innerHTML;
   }
+  const v=$("vMode");if(run&&v){put(v,modeOf(f));v.classList.add("run");}
   const d=$("dial");if(!run||!d)return;
   d.classList.add("run");
   const a2=d.querySelector(".arc2");if(a2)a2.remove();
